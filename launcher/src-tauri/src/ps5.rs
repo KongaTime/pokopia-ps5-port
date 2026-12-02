@@ -12,7 +12,7 @@
 //! skipped without listing the console again. After an upload that changed anything, `pkp-prepared.txt` on the console is deleted:
 //! the title's Prepare game then checks the files again (title_screen.cpp).
 
-use crate::{ftp::Ftp, gamebuild, shaders};
+use crate::{ftp::Ftp, gamebuild, nup, shaders};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -281,14 +281,33 @@ pub fn run(job: &Job, cancel: &AtomicBool, mut emit: impl FnMut(&Status)) -> Res
     }
 
     let mut m = read_marker(&job.game_dir);
-    let romfs_key = job.nup.as_ref().unwrap_or(&job.romfs).to_string_lossy().to_string();
+    // a compressed .nup cannot be read in place on the console: it gets the unpacked files (the PC unpacked them in step 1)
+    let nup_in_place = match &job.nup {
+        Some(p) => nup::stored_in_place(p)?,
+        None => false,
+    };
+    let romfs_key = if nup_in_place { format!("{}|exefs", job.nup.as_ref().unwrap().to_string_lossy()) } else { job.romfs.to_string_lossy().to_string() };
     let mut changed = false;
 
-    // 3. game data: the .nup as it is, or the dump's exefs/ and romfs/
+    // 3. game data: the .nup as it is plus its exefs/ (so the title never has to write exefs/ itself), or the dump's exefs/ and romfs/
     if m.data.get(&host) != Some(&romfs_key) {
-        let pairs = match &job.nup {
-            Some(nup) => vec![(nup.clone(), format!("{}/dump/{}", REMOTE, nup.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "game.nup".into())))],
-            None => vec![(job.dump_exefs.clone(), format!("{}/exefs", REMOTE)), (job.romfs.clone(), format!("{}/romfs", REMOTE))],
+        if !nup_in_place {
+            // the title reads a .nup in dump/ in preference to romfs/: one it cannot use (compressed, or left from an earlier install)
+            // is renamed out of its way. Nothing is deleted; the message says the file can go.
+            let mut f = Ftp::open(&host, FTP_PORT)?;
+            let dir = format!("{}/dump", REMOTE);
+            for e in f.list(&dir)?.into_iter().filter(|e| !e.dir && e.name.to_ascii_lowercase().ends_with(".nup")) {
+                if f.rename(&format!("{}/{}", dir, e.name), &format!("{}/{}.compressed", dir, e.name))? {
+                    set(&mut st, 2, "running", 0, 0, format!("Renamed dump/{0} to {0}.compressed: the PS5 cannot read that .nup in place, so it gets the unpacked files. You can delete it to free space.", e.name));
+                    emit(&st);
+                }
+            }
+            f.quit();
+        }
+        let exefs = (job.dump_exefs.clone(), format!("{}/exefs", REMOTE));
+        let pairs = match (&job.nup, nup_in_place) {
+            (Some(nup), true) => vec![exefs, (nup.clone(), format!("{}/dump/{}", REMOTE, nup.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "game.nup".into())))],
+            _ => vec![exefs, (job.romfs.clone(), format!("{}/romfs", REMOTE))],
         };
         let r = sync(&host, &pairs, &[], cancel, |done, total, msg| {
             set(&mut st, 2, "running", done, total, msg);

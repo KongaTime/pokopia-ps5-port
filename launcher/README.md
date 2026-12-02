@@ -51,8 +51,10 @@ press **Install on PS5**. Four steps, each with its own bar; Pause stops the run
    the release's reference build (`matches_reference`).
 2. **Make the shader cache**: the PC's own shader setup (`shaders.rs`) into `<game>\shader_cache\spirv`. A cache the PC setup
    already finished is used as it is.
-3. **Upload the game data**: the dump's `exefs\` and `romfs\` (6.75 GB), or, when the dump is a `.nup`, that one file to
-   `PPSA90006/dump/`. The title reads the romfs straight out of the .nup in place and writes its five exefs files to
+3. **Upload the game data**: the dump's `exefs\` and `romfs\` (6.75 GB), or, when the dump is a `.nup` whose files are stored
+   (not compressed), that one file to `PPSA90006/dump/` plus its `exefs\` (37 MB, so the title never has to write it). A `.nup`
+   with zstd-compressed files cannot be read in place, so the console gets the unpacked `exefs\` and `romfs\` instead, and a
+   `.nup` already in `dump/` is renamed to `<name>.nup.compressed` so the title does not pick it (`nup::stored_in_place`). The title reads the romfs straight out of the .nup in place and writes its five exefs files to
    `PPSA90006/exefs` at start-up (`runtime/src/services/fs_nup.cpp`, `fs_romfs.cpp`; `ps5/game/pkp_ps5_main.cpp`). A .nup on
    the console wins over loose `romfs/` and `exefs/` folders, which can then be deleted.
 4. **Upload the shaders and the title**: the shader cache packed into one file, `shader_cache\pack\spirv.pack` (each shader one

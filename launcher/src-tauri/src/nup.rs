@@ -63,6 +63,36 @@ pub struct Info {
     pub notes: Vec<String>,
 }
 
+/// True when every exefs and romfs file of the base game and the updates is stored as it is (codec 0), so the PS5 title can read the
+/// package in place (runtime/src/services/fs_nup.cpp). A .nup with zstd-compressed files has to go to the console unpacked.
+pub fn stored_in_place(nup_path: &Path) -> Result<bool, String> {
+    let mut file = File::open(nup_path).map_err(|e| format!("cannot open {}: {}", nup_path.display(), e))?;
+    let nup = parse(&mut file)?;
+    fn walk(nup: &Nup, d: u32, depth: u32) -> Result<bool, String> {
+        if depth > 64 {
+            return Err("The .nup folder tree is too deep.".into());
+        }
+        let (subs, files) = nup.entries(d)?;
+        if files.iter().any(|f| f.codec != 0 || f.extent_size != f.size) {
+            return Ok(false);
+        }
+        for s in subs {
+            if !walk(nup, s, depth + 1)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+    for p in nup.packages.iter().filter(|p| p.kind == KIND_BASE || p.kind == KIND_UPDATE) {
+        for d in [p.exefs_dir, p.romfs_dir] {
+            if d != NO_DIR && !walk(&nup, d, 0)? {
+                return Ok(false);
+            }
+        }
+    }
+    Ok(true)
+}
+
 pub fn is_nup(p: &str) -> bool {
     p.to_ascii_lowercase().ends_with(".nup")
 }
@@ -240,6 +270,9 @@ pub fn info(nup_path: &Path, title_id: &str, main_file: &str) -> Result<Info, St
         return Err("The game program in this .nup has no exefs or romfs.".into());
     }
     let mut notes = Vec::new();
+    if !stored_in_place(nup_path)? {
+        notes.push("This .nup is compressed, so the PS5 cannot read it in place: Install on PS5 sends the unpacked game files instead (about 7 GB, the same amount).".into());
+    }
     if prog.kind == KIND_UPDATE && !nup.packages.iter().any(|p| p.kind == KIND_BASE) {
         notes.push("This .nup has the update without the base game. If the game files are incomplete, use a .nup with both.".into());
     }

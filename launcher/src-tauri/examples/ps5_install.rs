@@ -13,6 +13,8 @@
 mod ftp;
 #[path = "../src/gamebuild.rs"]
 mod gamebuild;
+#[path = "../src/nup.rs"]
+mod nup;
 #[path = "../src/ps5.rs"]
 mod ps5;
 #[path = "../src/shaders.rs"]

@@ -131,6 +131,14 @@ impl Ftp {
         Ok((200..300).contains(&self.cmd(&format!("DELE {}", path))?.0))
     }
 
+    /// Renames (moves) a file on the console. True when the server took it.
+    pub fn rename(&mut self, from: &str, to: &str) -> Result<bool, String> {
+        if self.cmd(&format!("RNFR {}", from))?.0 != 350 {
+            return Ok(false);
+        }
+        Ok((200..300).contains(&self.cmd(&format!("RNTO {}", to))?.0))
+    }
+
     #[allow(dead_code)] // examples/ps5_install.rs upload-test
     pub fn rmd(&mut self, path: &str) -> Result<bool, String> {
         Ok((200..300).contains(&self.cmd(&format!("RMD {}", path))?.0))
